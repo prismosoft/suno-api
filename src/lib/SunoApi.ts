@@ -1410,7 +1410,8 @@ class SunoApi {
    * (`billing/info` -> `download_usage`; Pro has 20) or a bought top-up. The old unlock call,
    * POST /api/billing/clips/{id}/download/, now answers 404, and a locked clip's wav_file stays `{}`
    * forever -- that is how every DistroKid submit from 2026-11-08 timed out instead of failing.
-   * So a locked clip is unlocked through GET /api/download/clip/{id} (what suno.com calls), and when
+   * So a locked clip is unlocked through POST /api/download/authorize {item_id, item_type: 'clip'} (what suno.com's
+   * Download dialog calls since 2026-12; the GET /api/download/clip/{id} it used before now refuses), and when
    * Suno refuses, this says why at once: no downloads left, with when they come back.
    *
    * The whole call stays under 100 s by default so /api/wav answers before Cloudflare's 120 s cut.
@@ -1423,7 +1424,10 @@ class SunoApi {
     if (!clip) throw new WavError(`Suno has no clip ${clipId} on this account`, 'not_found');
 
     if (clip.is_download_unlocked !== true) {
-      const unlock = (await get(`/api/download/clip/${clipId}?format=wav`)).data || {};
+      // what suno.com's Download dialog sends (2026-12): authorize first; a plain GET of /api/download/clip/{id}
+      // on a locked clip answers not_authorized ("you don't have permission") whatever the quota
+      const unlock = (await this.client.post(`${SunoApi.BASE_URL}/api/download/authorize`,
+        { item_id: clipId, item_type: 'clip' }, { timeout: 15000 })).data || {};
       if (unlock.ok !== true) {
         let quota = '';
         try {
